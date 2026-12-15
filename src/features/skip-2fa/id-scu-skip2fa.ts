@@ -1,152 +1,183 @@
-// 此 content script 运行在 MAIN world，用于拦截页面的 fetch/XHR 请求
-// 必须运行在 MAIN world 才能拦截页面的网络请求（ISOLATED world 的 window.fetch 是独立副本）
-// 开关状态通过 document.documentElement.dataset.__scu_skip2fa 从 ISOLATED world 的 content script 传入
+// 此 content script 运行在 MAIN world，用于观察页面登录响应中的 access_token。
+// 必须运行在 MAIN world 才能拦截页面的 fetch/XHR 响应（ISOLATED world 的 window.fetch 是独立副本）。
+// 检测到 token 后通过 window.postMessage 交给 ISOLATED world 桥接脚本，由 background
+// 按不高山上（Bugaoshan）的方式直接请求 session/save + JWT SSO，绕过前端 2FA 页面。
+// 开关状态通过 document.documentElement.dataset.__scu_skip2fa 从 ISOLATED world 传入。
 
+const REQUEST_TYPE = "SCU_PLUS_SKIP_2FA_DIRECT_LOGIN";
+const RESULT_TYPE = "SCU_PLUS_SKIP_2FA_DIRECT_LOGIN_RESULT";
 
-// 需要拦截的 API 及其修改逻辑
-const RULES: Array<{ url: string; modify(json: any): boolean }> = [
-  {
-    url: "/api/bff/v1.2/2factor/select",
-    modify(json: any): boolean {
-      if (json?.data?.formDto?.userTwoFactory !== true) return false;
-      json.data.formDto.userTwoFactory = false;
-      return true;
-    },
-  },
-  {
-    url: "/api/bff/v1.2/commons/user_setting_info",
-    modify(json: any): boolean {
-      if (json?.data?.user2factor !== true) return false;
-      json.data.user2factor = false;
-      return true;
-    },
-  },
+// 登录成功后页面会立刻用 access_token 请求这些接口并进入 2FA 页面；
+// 直接登录期间必须暂缓这些请求，否则服务端会话会被标记为 2factor-pending。
+const STALLED_URL_PATTERNS = [
+  "/api/bff/v1.2/commons/user_setting_info",
+  "/api/bff/v1.2/commons/application_2factor",
+  "/api/bff/v1.2/2factor/",
 ];
 
 function isEnabled(): boolean {
   return document.documentElement.dataset.__scu_skip2fa === "true";
 }
 
-function findRule(url: string) {
-  return RULES.find((r) => url.includes(r.url));
+function isLoginPage(): boolean {
+  const path = window.location.pathname;
+  return path.startsWith("/frontend/login") || path === "/login" || path.startsWith("/login/");
 }
 
-function applyModify(json: any, url: string): boolean {
-  const rule = findRule(url);
-  if (!rule) return false;
-  return rule.modify(json);
+function resolveUrl(url: string): URL | null {
+  try {
+    const parsed = new URL(url, window.location.href);
+    return parsed.origin === window.location.origin ? parsed : null;
+  } catch {
+    return null;
+  }
 }
 
-// ── 505/2factor-pending 检测 ──────────────────────────────────────
-// 教务处高峰期可能返回 505 错误，此时跳2FA与系统不兼容，需要提示用户关闭
-let _notified505 = false;
-
-function is505PendingError(json: any): boolean {
-  return json?.code === "505" && json?.data?.info === "2factor-pending";
+function shouldInspectUrl(url: string): boolean {
+  if (!isEnabled() || !isLoginPage()) return false;
+  const parsed = resolveUrl(url);
+  return !!parsed && parsed.pathname.startsWith("/api/");
 }
 
-function isSpLogged(url: string): boolean {
-  return url.includes("/api/bff/v1.2/commons/sp_logged");
+function isStalledUrl(url: string): boolean {
+  const parsed = resolveUrl(url);
+  if (!parsed) return false;
+  return STALLED_URL_PATTERNS.some((pattern) => parsed.pathname.startsWith(pattern));
 }
 
-function check505Error(json: any, url: string): void {
-  if (_notified505) return;
-  if (!isSpLogged(url)) return;
-  if (!is505PendingError(json)) return;
-  _notified505 = true;
-  console.warn("[SCU+] 505/2factor-pending detected, skip-2fa is incompatible:", url);
-  show505Notification();
+function extractAccessToken(json: any): string | null {
+  const value =
+    json?.data?.access_token ??
+    json?.data?.accessToken ??
+    json?.access_token ??
+    json?.accessToken;
+  return typeof value === "string" && value.length > 0 ? value : null;
 }
 
-function show505Notification(): void {
-  // 自动关闭跳2FA，避免继续拦截导致连锁问题
-  document.documentElement.dataset.__scu_skip2fa = "false";
+const handledTokens = new Set<string>();
 
-  const overlay = document.createElement("div");
-  overlay.style.cssText = [
-    "position:fixed!important;inset:0!important;z-index:2147483647!important;",
-    "background:rgba(0,0,0,.45)!important;display:flex!important;",
-    "align-items:center!important;justify-content:center!important;",
-  ].join("");
+let directLoginInFlight = false;
+let currentRequestId = "";
+let releaseTimer: number | null = null;
+const stalledRequests: Array<() => void> = [];
 
-  const modal = document.createElement("div");
-  modal.style.cssText = [
-    "box-sizing:border-box!important;width:400px!important;",
-    "max-width:calc(100vw - 48px)!important;background:#fffdf8!important;",
-    "color:#1d1c1a!important;border:1px solid #e4e0d4!important;",
-    "border-radius:8px!important;padding:24px!important;",
-    "font:14px/1.6 system-ui,-apple-system,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif!important;",
-    "box-shadow:0 6px 16px 0 rgba(0,0,0,.08)!important;",
-  ].join("");
+function releaseStalledRequests(): void {
+  directLoginInFlight = false;
+  if (releaseTimer !== null) {
+    window.clearTimeout(releaseTimer);
+    releaseTimer = null;
+  }
+  const pending = stalledRequests.splice(0);
+  for (const run of pending) {
+    try {
+      run();
+    } catch {
+      // 释放被暂缓请求失败时忽略，页面仍会按正常流程继续
+    }
+  }
+}
 
-  modal.innerHTML = [
-    '<div style="font-weight:600;font-size:15px;margin:0;display:flex;align-items:center;gap:8px;">',
-    '  <span style="color:#d4544a;font-style:normal;font-size:15px;line-height:1;">⚠</span>',
-    '  <span>跳2FA提示</span>',
-    '</div>',
-    '<div style="margin:12px 0 0;font-size:13px;color:#57564f;line-height:1.6;">',
-    '  出现 505 错误为教务系统高峰期使用跳2FA的已知异常，',
-    '  已自动关闭跳2FA，请重新登陆。',
-    '</div>',
-    '<div style="margin-top:20px;display:flex;justify-content:flex-end;gap:8px;">',
-    '  <button id="scu-505-ok" style="',
-    '    display:inline-block;padding:4px 16px;',
-    '    font:600 13px/1.5 system-ui,-apple-system,\'Segoe UI\',\'PingFang SC\',\'Microsoft YaHei\',sans-serif;',
-    '    color:#fff;background:#9e1b32;border:1px solid #9e1b32;border-radius:4px;cursor:pointer;',
-    '  ">我知道了</button>',
-    '</div>',
-  ].join("");
-
-  overlay.appendChild(modal);
-  document.body.appendChild(overlay);
-
-  const loginUrl = "https://id.scu.edu.cn/enduser/sp/sso/scdxplugin_jwt23?enterpriseId=scdx&target_url=index";
-
-  function closeAndRedirect(): void {
-    overlay.remove();
-    try { window.location.replace(loginUrl); } catch (_) { window.location.href = loginUrl; }
+function triggerDirectLogin(token: string, sourceUrl: string, json?: any): void {
+  if (!isEnabled()) return;
+  if (handledTokens.has(token)) return;
+  handledTokens.add(token);
+  if (handledTokens.size > 20) {
+    const oldest = handledTokens.values().next().value;
+    if (oldest) handledTokens.delete(oldest);
   }
 
-  document.getElementById("scu-505-ok")?.addEventListener("click", closeAndRedirect);
-  overlay.addEventListener("click", function (e) {
-    if (e.target === overlay) closeAndRedirect();
-  });
+  directLoginInFlight = true;
+  currentRequestId = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  if (releaseTimer !== null) window.clearTimeout(releaseTimer);
+  // 兜底：桥接脚本异常时，最多暂缓 15 秒后恢复页面原流程
+  releaseTimer = window.setTimeout(() => {
+    if (directLoginInFlight && currentRequestId) {
+      console.warn("[SCU+] 跳过2FA直接登录超时，回退正常登录流程");
+      releaseStalledRequests();
+    }
+  }, 15000);
+
+  console.log("[SCU+] 检测到登录 token，尝试直接完成 SSO 跳过 2FA:", sourceUrl);
+  window.postMessage(
+    { source: "scu-plus", type: REQUEST_TYPE, requestId: currentRequestId, token },
+    window.location.origin
+  );
+}
+
+function inspectJsonText(text: string, sourceUrl: string): void {
+  try {
+    const json = JSON.parse(text);
+    const token = extractAccessToken(json);
+    if (token) triggerDirectLogin(token, sourceUrl);
+  } catch {
+    // 非 JSON 响应忽略
+  }
+}
+
+function inspectXhr(xhr: XMLHttpRequest, url: string): void {
+  if (xhr.readyState !== 4 || xhr.status !== 200) return;
+  try {
+    if (xhr.responseType === "" || xhr.responseType === "text") {
+      inspectJsonText(xhr.responseText, url);
+    } else if (xhr.responseType === "json") {
+      const token = extractAccessToken(xhr.response);
+      if (token) triggerDirectLogin(token, url);
+    }
+  } catch {
+    // 忽略读取响应失败
+  }
+}
+
+function onDirectLoginResult(event: MessageEvent): void {
+  if (event.source !== window || event.origin !== window.location.origin) return;
+  const data = event.data;
+  if (!data || data.source !== "scu-plus" || data.type !== RESULT_TYPE) return;
+  if (!currentRequestId || data.requestId !== currentRequestId) return;
+  if (data.ok !== true) {
+    releaseStalledRequests();
+  }
+}
+
+// 兜底：页面已经把 token 写入 sessionStorage（例如刷新后停留在 second/auth），
+// 或登录请求不是由当前页面的 fetch/XHR 封装发出时，仍能直接触发。
+function checkStoredToken(): void {
+  if (!isEnabled() || !isLoginPage() || directLoginInFlight) return;
+  try {
+    const token = window.sessionStorage.getItem("token");
+    if (token) triggerDirectLogin(token, "sessionStorage");
+  } catch {
+    // 忽略 sessionStorage 不可用
+  }
 }
 
 function initSkip2Fa() {
-  // ===== 1. Intercept fetch =====
+  window.addEventListener("message", onDirectLoginResult);
+
+  // ===== 1. Intercept fetch (观察登录 token，并在直接登录期间暂缓后续 2FA 请求) =====
   const origFetch = window.fetch;
   window.fetch = function (input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
     const url = typeof input === "string" ? input : (input instanceof URL ? input.href : input.url);
-    return origFetch.call(window, input, init).then(function (response) {
-      // 505/2factor-pending 检测（独立于修改规则）
-      if (isEnabled() && isSpLogged(url) && !_notified505) {
-        return response.clone().json().then(function (json: any) {
-          check505Error(json, url);
-          return response;
-        }).catch(function () {
-          return response;
+    if (directLoginInFlight && isStalledUrl(url)) {
+      return new Promise<Response>((resolve, reject) => {
+        stalledRequests.push(() => {
+          origFetch.call(window, input, init).then(resolve, reject);
         });
-      }
-
-      if (!isEnabled() || !findRule(url)) return response;
-      return response.clone().json().then(function (json: any) {
-        if (applyModify(json, url)) {
-          console.log("[SCU+] 2FA intercepted (fetch):", url);
-          return new Response(JSON.stringify(json), {
-            status: response.status,
-            statusText: response.statusText,
-            headers: response.headers,
-          });
-        }
-        return response;
-      }).catch(function () {
-        return response;
       });
+    }
+    return origFetch.call(window, input, init).then(async function (response) {
+      if (response.ok && shouldInspectUrl(url)) {
+        try {
+          const text = await response.clone().text();
+          inspectJsonText(text, url);
+        } catch {
+          // 忽略读取响应失败
+        }
+      }
+      return response;
     });
   };
 
-  // ===== 2. Intercept XHR =====
+  // ===== 2. Intercept XHR (观察登录 token，并在直接登录期间暂缓后续 2FA 请求) =====
   const origOpen = XMLHttpRequest.prototype.open;
   XMLHttpRequest.prototype.open = function (
     method: string,
@@ -155,66 +186,44 @@ function initSkip2Fa() {
     username?: string | null,
     password?: string | null
   ) {
-    (this as any).__scu_skip_url = typeof url === "string" ? url : (url as URL).href;
+    const resolved = typeof url === "string" ? url : (url as URL).href;
+    (this as any).__scu_skip_url = resolved;
+    if (shouldInspectUrl(resolved)) {
+      // 在 open 阶段注册，确保早于页面自己的回调拿到 token 并暂停后续请求
+      this.addEventListener("readystatechange", () => {
+        try {
+          inspectXhr(this, resolved);
+        } catch {
+          // 忽略监听异常
+        }
+      });
+    }
     return origOpen.call(this, method, url, async as boolean, username, password);
   };
 
-  // responseText getter —— 重写 prototype getter，页面任何时机读取都能拿到修改后的值
-  const textDescriptor = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, "responseText");
-  if (textDescriptor?.get) {
-    const origTextGetter = textDescriptor.get;
-    Object.defineProperty(XMLHttpRequest.prototype, "responseText", {
-      get: function (): string {
-        const value = origTextGetter.call(this);
-        if (this.readyState !== 4 || !isEnabled()) return value;
-        const url: string = (this as any).__scu_skip_url || "";
-        if (!url) return value;
-        try {
-          const json = JSON.parse(value);
-          // 505 detection even for non-200 responses
-          check505Error(json, url);
-          if (this.status !== 200) return value;
-          if (applyModify(json, url)) {
-            console.log("[SCU+] 2FA intercepted (XHR responseText):", url);
-            return JSON.stringify(json);
-          }
-        } catch (e) { /* ignore */ }
-        return value;
-      },
-      configurable: true,
-      enumerable: true,
-    });
-  }
+  const origSend = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.send = function (body?: Document | XMLHttpRequestBodyInit | null) {
+    const xhr = this;
+    const url: string = (xhr as any).__scu_skip_url || "";
+    if (directLoginInFlight && isStalledUrl(url)) {
+      stalledRequests.push(() => {
+        origSend.call(xhr, body);
+      });
+      return;
+    }
+    if (shouldInspectUrl(url)) {
+      xhr.addEventListener("load", function () {
+        inspectXhr(xhr, url);
+      });
+    }
+    return origSend.call(this, body);
+  };
 
-  // response getter
-  const respDescriptor = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, "response");
-  if (respDescriptor?.get) {
-    const origRespGetter = respDescriptor.get;
-    Object.defineProperty(XMLHttpRequest.prototype, "response", {
-      get: function (): any {
-        const value = origRespGetter.call(this);
-        if (this.readyState !== 4 || !isEnabled()) return value;
-        const url: string = (this as any).__scu_skip_url || "";
-        if (!url) return value;
-        try {
-          const obj = typeof value === "string" ? JSON.parse(value) : value;
-          // 505 detection even for non-200 responses
-          check505Error(obj, url);
-          if (this.status !== 200) return value;
-          if (applyModify(obj, url)) {
-            console.log("[SCU+] 2FA intercepted (XHR response):", url);
-            return this.responseType === "json" ? obj : JSON.stringify(obj);
-          }
-        } catch (e) { /* ignore */ }
-        return value;
-      },
-      configurable: true,
-      enumerable: true,
-    });
-  }
+  checkStoredToken();
+  setInterval(checkStoredToken, 1000);
+  window.addEventListener("hashchange", checkStoredToken);
 
-  console.log("[SCU+] 2FA interceptor injected (main world), rules:", RULES.map((r) => r.url));
-
+  console.log("[SCU+] 2FA direct-login observer injected (main world)");
 }
 
 export { initSkip2Fa };
