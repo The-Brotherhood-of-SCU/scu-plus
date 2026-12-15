@@ -3,6 +3,7 @@ export { }
 import { Actions } from './constants/actions';
 import { getSetting } from './script/config';
 import { resolveAvatarRedirectUrl } from './common/avatar';
+import { buildSkip2FaSsoRule, SKIP_2FA_SSO_RULE_ID } from './features/skip-2fa/direct-login';
 
 // REQUEST 代理的显式白名单（与 manifest host_permissions 的实际用途对应：
 // 教务/校历请求、更新检查、QQ 头像），不依赖 manifest 的隐含约束
@@ -26,6 +27,7 @@ interface RuntimeMessage {
     action?: string;
     url?: unknown;
     accept?: unknown;
+    token?: unknown;
 }
 
 chrome.runtime.onMessage.addListener((message: RuntimeMessage, sender, sendResponse) => {
@@ -76,6 +78,40 @@ chrome.runtime.onMessage.addListener((message: RuntimeMessage, sender, sendRespo
             const url = chrome.runtime.getURL("options.html");
             chrome.tabs.create({ url: url });
             return false;
+        }
+        case Actions.SKIP_2FA_LOGIN: {
+            const token = message.token;
+            if (typeof token !== 'string' || token.length === 0 || token.length > 8192) {
+                sendResponse({ success: false, error: 'Invalid token' });
+                return false;
+            }
+            try {
+                const senderHost = sender.url ? new URL(sender.url).hostname : '';
+                if (senderHost && senderHost !== 'id.scu.edu.cn') {
+                    sendResponse({ success: false, error: 'Invalid sender' });
+                    return false;
+                }
+            } catch {
+                sendResponse({ success: false, error: 'Invalid sender' });
+                return false;
+            }
+            (async () => {
+                try {
+                    await chrome.declarativeNetRequest.updateSessionRules({
+                        removeRuleIds: [SKIP_2FA_SSO_RULE_ID],
+                        addRules: [buildSkip2FaSsoRule(token)],
+                    });
+                    // 页面跳转完成后移除临时 Authorization 规则，失败时兜底清理
+                    setTimeout(() => {
+                        removeSkip2FaSsoRule().catch(() => {});
+                    }, 30000);
+                    sendResponse({ success: true });
+                } catch (error) {
+                    console.warn("SCU+ 跳过2FA直接登录失败:", error);
+                    sendResponse({ success: false, error: (error as Error).message });
+                }
+            })();
+            return true;
         }
         default: {
             console.warn("SCU+: 收到未知消息", message);
@@ -138,3 +174,16 @@ function removeAvatarRedirectRules() {
         removeRuleIds: AVATAR_RULE_IDS,
     });
 }
+
+function removeSkip2FaSsoRule() {
+    return chrome.declarativeNetRequest.updateSessionRules({
+        removeRuleIds: [SKIP_2FA_SSO_RULE_ID],
+    });
+}
+
+// 仅在 2FA 直接登录跳转期间临时注入 Authorization 头；离开统一认证后立即清理
+chrome.tabs.onUpdated.addListener((_tabId, _changeInfo, tab) => {
+    if (tab.url && /^https?:\/\/zhjw\.scu\.edu\.cn\//.test(tab.url)) {
+        removeSkip2FaSsoRule().catch(() => {});
+    }
+});
