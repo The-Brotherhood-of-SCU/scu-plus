@@ -75,7 +75,7 @@ iOS/iPadOS：[通过 TestFlight 安装](https://testflight.apple.com/join/VfB4pu
 
 ---
 
-## 🛠️ 安装指南
+## 🔧 安装指南
 
 ### Chromium 系浏览器（Chrome、Edge 等）
 
