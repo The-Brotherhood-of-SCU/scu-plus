@@ -59,6 +59,20 @@ test("相邻时间格能覆盖延长课次，但不能跨过空档或忽略同�
   assert.equal(available("日10-12")("第6周 / 星期天 / 10～12节"), true)
 })
 
+test("时间筛选逐节核对列举和区间，不把分散的节次误作连续区间", () => {
+  const matches = available("一5-6", "一8-9")
+  assert.equal(matches("周一第5、6、7节"), false)
+  assert.equal(matches("周一第5、6、8节"), true)
+  assert.equal(matches("周一 5，8节"), true)
+  assert.equal(matches("周一 5-6、8-9节"), true)
+  assert.equal(matches("周一 5-6、8-10节"), false)
+  for (const dash of ["–", "—", "－", "至"]) {
+    assert.equal(matches(`星期一 / 5${dash}7节`), false)
+    assert.equal(matches(`星期一 / 6${dash}5节`), false)
+  }
+  assert.equal(matches("周一 5-6节\n周三 / 未排课"), false)
+})
+
 test("空限制、分号占位共用无选项，不混淆相似的专业与年级", () => {
   for (const text of ["", "无", ";", "；", " \r\n; ； "]) assert.deepEqual([...restrictionOptions(text)], ["；"])
   const a = "允许院系专业：计算机学院\n允许年级：2026级"
@@ -208,16 +222,40 @@ test("教务提供完整自由课表单时保留查询函数和请求参数", ()
   assert.equal(page.guolv, guolv)
 })
 
+function nativeBody() {
+  const boxes = []
+  return {
+    ownerDocument: { createElement: () => ({}) },
+    replaceChildren() { boxes.length = 0 },
+    querySelectorAll: () => boxes.slice(),
+    appendSection(row) {
+      const td = { replaceChildren: badge => { td.badge = badge } }
+      const tr = { parentElement: this, cells: [td, { textContent: row.kzm ?? "", childElementCount: 0 }], dataset: {} }
+      boxes.push({
+        id: `${row.courseNum}_${row.classNum}_${row.termCode}`,
+        closest: selector => selector === "tr" ? tr : td
+      })
+    }
+  }
+}
+
 function nativePage() {
   const kyl = { value: "1" }
-  const body = { replaceChildren() {}, querySelector: () => null, querySelectorAll: () => [] }
   const calls = []
   const page = {
-    document: { querySelector: id => id === "#kyl" ? kyl : body, getElementById: () => null, documentElement: { dataset: {} }, dispatchEvent() {} },
+    document: {
+      body: nativeBody(),
+      querySelector(id) { return id === "#kyl" ? kyl : id === "#fakcxkbody" ? this.body : null },
+      getElementById: () => null, documentElement: { dataset: {} }, dispatchEvent() {}
+    },
     checkKchIsContained: course => course !== "123",
-    fillListTable: (row, html, count) => calls.push([row.classNum, html, count]),
+    fillListTable(row, html, count) {
+      calls.push([row.classNum, html, count])
+      page.document.body.appendSection(row)
+    },
     fillfakcbody(data) {
       assert.equal(data.nativeFlag, "keep")
+      page.document.body.replaceChildren()
       for (const group of groupSections(data.rwfalist).values()) {
         const row = group[0]
         if ((row.bkskyl > 0) !== (kyl.value === "1") || !page.checkKchIsContained(row.courseNum)) continue
@@ -232,22 +270,15 @@ test("用当前培养方案的课组号补空名，不覆盖原生值，不把�
   const { page } = nativePage()
   const doc = page.document
   const query = doc.querySelector
-  const body = query("#fakcxkbody")
   const header = { cells: [{ textContent: "已选" }, { textContent: "方案课组名" }] }
   const select = { options: [{ value: "", text: "全部" }, { value: "012", text: "学科基础课/必修" }] }
-  doc.querySelector = s => s === "#kzh" ? select : s.includes("thead") ? header : query(s)
-  body.ownerDocument = { createElement: () => ({}) }
-  const cells = ["", "教务原名", ""].map(textContent => ({ textContent, childElementCount: 0 }))
-  const boxes = cells.map((cell, i) => {
-    const tr = { parentElement: body, cells: [{}, cell], dataset: {} }
-    return { id: `123_0${i + 1}_spring`, closest: s => s === "tr" ? tr : { replaceChildren() {} } }
-  })
-  body.querySelectorAll = () => boxes
+  doc.querySelector = s => s === "#kzh" ? select : s.includes("thead") ? header : query.call(doc, s)
   installNativeEnhancements(page, "plan", true)
-  const courses = rows.slice(0, 4).map(r => ({ ...r, kzh: r.classNum === "03" ? null : "012", kzm: null }))
+  const courses = rows.slice(0, 4).map(r => ({ ...r, kzh: r.classNum === "03" ? null : "012", kzm: r.classNum === "02" ? "教务原名" : null }))
   page.fillfakcbody({ rwfalist: courses, nativeFlag: "keep" })
+  const cells = doc.body.querySelectorAll().map(box => box.closest("tr").cells[1])
   assert.deepEqual(cells.map(c => c.textContent), ["学科基础课/必修", "教务原名", ""])
-  assert.ok(courses.every(r => r.kzm === null))
+  assert.equal(courses[0].kzm, null)
 })
 
 test("正式页和只读页都委托原生函数生成与挂载，主课先于附属班，保留原始状态", () => {
@@ -305,19 +336,46 @@ test("已选同课只供查看，正式页面保留其他课程的原生控件�
   for (const readOnly of [true, false]) {
     const { page } = nativePage()
     page.yxkc = [chosen]
-    const body = page.document.querySelector("#fakcxkbody")
-    body.ownerDocument = { createElement: () => ({}) }
-    const boxes = ["123_01_spring", "123_02_spring", "456_04_spring"].map(id => {
-      const tr = { dataset: {} }
-      const td = { replaceChildren: badge => { td.badge = badge } }
-      return { id, closest: selector => selector === "tr" ? tr : td }
-    })
-    body.querySelectorAll = () => boxes
     installNativeEnhancements(page, "plan", readOnly)
     page.fillfakcbody({ rwfalist: rows.map(row => ({ ...row, xkxzsm: row.classNum === "01" ? ";" : "", xkbz: "备注" })), nativeFlag: "keep" })
-    assert.deepEqual(boxes.map(box => box.closest("tr").dataset.scuSelected), ["course", "section", "none"])
-    assert.deepEqual(boxes.map(box => box.closest("tr").dataset.scuRestriction), [";", "", ""])
-    assert.deepEqual(boxes.map(box => !!box.closest("td").badge), [true, true, readOnly])
+    const boxes = page.document.body.querySelectorAll()
+    assert.deepEqual(boxes.map(box => box.closest("tr").dataset.scuSelected), ["course", "section", "course", "none"])
+    assert.deepEqual(boxes.map(box => box.closest("tr").dataset.scuRestriction), [";", "", "", ""])
+    assert.deepEqual(boxes.map(box => !!box.closest("td").badge), [true, true, true, readOnly])
+  }
+})
+
+test("教务替换表格后只读标记和筛选数据写入当前教学班", () => {
+  const { page } = nativePage()
+  installNativeEnhancements(page, "plan", true)
+  page.document.body = nativeBody()
+  page.fillfakcbody({ rwfalist: [rows[0]], nativeFlag: "keep" })
+  const [box] = page.document.body.querySelectorAll()
+  assert.equal(box.closest("tr").dataset.scuSection, "01")
+  assert.ok(box.closest("td").badge)
+})
+
+test("原生挂载漏班或重复时，只读页清空并提示，正式页交还原生渲染", () => {
+  for (const readOnly of [true, false]) {
+    for (const duplicate of [true, false]) {
+      const { page } = nativePage()
+      const status = { textContent: "" }
+      page.document.getElementById = () => status
+      const { fillfakcbody, fillListTable } = page
+      page.fillListTable = (row, html, count) => {
+        if (row.classNum !== "02") fillListTable(row, html, count)
+        else if (duplicate) fillListTable(rows[0], html, count)
+      }
+      installNativeEnhancements(page, "plan", readOnly)
+      page.fillfakcbody({ rwfalist: rows, nativeFlag: "keep" })
+      if (readOnly) {
+        assert.match(status.textContent, /无法显示/)
+        assert.equal(page.document.body.querySelectorAll().length, 0)
+      } else {
+        assert.equal(page.fillfakcbody, fillfakcbody)
+        assert.equal(page.document.documentElement.dataset.scuCourses, undefined)
+      }
+    }
   }
 })
 

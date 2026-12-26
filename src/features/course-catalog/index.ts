@@ -235,7 +235,7 @@ async function mountCatalog(content: HTMLElement): Promise<void> {
         if (frames.get(mode) !== frame) return
         frames.delete(mode)
         frame.remove()
-        if (current === mode) status.textContent = message
+        if (!frame.hidden) status.textContent = message
       }
       const timeout = window.setTimeout(() => fail("教务查询页加载超时，请点击当前页签重试。"), 15000)
       frame.addEventListener("load", async () => {
@@ -252,7 +252,7 @@ async function mountCatalog(content: HTMLElement): Promise<void> {
           fail(error instanceof PlanMismatchError ? error.message : "原生查询页未就绪，请检查教务登录状态，点击页签重试。")
           return
         }
-        if (current === mode) {
+        if (!frame.hidden) {
           status.textContent = ""
           resize()
         }

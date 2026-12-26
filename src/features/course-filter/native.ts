@@ -24,10 +24,8 @@ function planGroupColumn(doc: Document) {
 
 // 原生函数按 #kyl 二选一生成行，再交给 fillListTable 处理跨行与附属班。
 // 只在同步生成行的过程中收集原生参数，复原函数后按响应顺序挂载一次。
-function render(page: NativePage, fill: NativePage["fillfakcbody"], data: CourseRow, field: string,
-                body: HTMLTableSectionElement, kyl: HTMLInputElement, readOnly: boolean) {
-  const sections = groupSections(list(data[field]))
-  if (!sections.size) return fill.call(page, { ...data, [field]: [] })
+function collectBlocks(page: NativePage, fill: NativePage["fillfakcbody"], data: CourseRow, field: string,
+                       sections: Map<string, CourseRow[]>, kyl: HTMLInputElement) {
   const blocks = new Map<string, Block>()
   const excluded = new Set<string>()
   const append = page.fillListTable
@@ -57,7 +55,17 @@ function render(page: NativePage, fill: NativePage["fillfakcbody"], data: Course
     page.checkKchIsContained = check
     kyl.value = original
   }
-  // 先核对全部教学班，再修改列表。原生分组方式变化时不能展示部分结果。
+  return { blocks, excluded }
+}
+
+function render(page: NativePage, fill: NativePage["fillfakcbody"], data: CourseRow, mode: CourseMode, readOnly: boolean) {
+  const field = mode === "plan" ? "rwfalist" : "rwRxkZlList"
+  if (!(field in data)) throw new Error("未识别教务课程列表")
+  const sections = groupSections(list(data[field]))
+  if (!sections.size) return fill.call(page, { ...data, [field]: [] })
+  const kyl = page.document.querySelector<HTMLInputElement>("#kyl")
+  if (!kyl) throw new Error("找不到余量开关")
+  const { blocks, excluded } = collectBlocks(page, fill, data, field, sections, kyl)
   const main: Block[] = []
   const children: Block[] = []
   for (const key of sections.keys()) {
@@ -66,16 +74,26 @@ function render(page: NativePage, fill: NativePage["fillfakcbody"], data: Course
     if (block[0].zkxh) children.push(block)
     else main.push(block)
   }
+  // 查询时教务可能整体替换表格，不能沿用安装增强时的 tbody。
+  const body = page.document.querySelector<HTMLTableSectionElement>(bodySelector[mode])
+  if (!body) throw new Error("找不到课程列表")
   body.replaceChildren()
-  for (const block of main) append.call(page, ...block)
-  for (const block of children) append.call(page, ...block)
+  for (const block of main) page.fillListTable(...block)
+  for (const block of children) page.fillListTable(...block)
 
+  // 收集到的分组不一定都能挂载（例如附属班找不到主课）。核对实际控件后再改写单元格。
+  const boxes = body.querySelectorAll<HTMLInputElement>('input[name="kcId"]')
+  const pending = new Set(sections.keys())
+  for (const box of boxes) {
+    if (!pending.delete(box.id)) throw new Error("教学班标识未知或重复")
+  }
+  if (pending.size) throw new Error("教务课程列表缺少教学班")
   const enrolled = Array.isArray(page.yxkc) ? page.yxkc.filter(Boolean).map(identity) : []
-  const groupColumn = field === "rwfalist" ? planGroupColumn(page.document) : undefined
-  for (const box of body.querySelectorAll<HTMLInputElement>('input[name="kcId"]')) {
-    const group = sections.get(box.id)
+  const groupColumn = mode === "plan" ? planGroupColumn(page.document) : undefined
+  for (const box of boxes) {
+    const group = sections.get(box.id)!
     const row = box.closest("tr")
-    if (!group || !row) throw new Error("未识别教务教学班标识")
+    if (!row) throw new Error("找不到教学班所在行")
     const first = group[0]
     const id = identity(first)
     const state = selectedState(id, enrolled)
@@ -105,26 +123,24 @@ function render(page: NativePage, fill: NativePage["fillfakcbody"], data: Course
   }
 }
 
+const bodySelector = { plan: "#fakcxkbody", free: "#xirxkxkbody" }
+
 export function installNativeEnhancements(win: Window, mode: CourseMode, readOnly: boolean): void {
   const page = win as NativePage
   const doc = win.document
-  const body = doc.querySelector<HTMLTableSectionElement>(mode === "plan" ? "#fakcxkbody" : "#xirxkxkbody")
-  const kyl = doc.querySelector<HTMLInputElement>("#kyl")
   const fill = page.fillfakcbody
-  if (!body || !kyl || typeof fill !== "function" || typeof page.fillListTable !== "function"
+  if (!doc.querySelector(bodySelector[mode]) || !doc.querySelector("#kyl") || typeof fill !== "function" || typeof page.fillListTable !== "function"
       || typeof page.checkKchIsContained !== "function" || doc.documentElement.dataset.scuCourses) return
-  const field = mode === "plan" ? "rwfalist" : "rwRxkZlList"
   page.fillfakcbody = function (data) {
     const status = readOnly ? doc.getElementById("scu-query-status") : null
     try {
-      if (!(field in data)) throw new Error("未识别教务课程列表")
-      render(page, fill, data, field, body, kyl, readOnly)
+      render(page, fill, data, mode, readOnly)
       if (status) status.textContent = ""
     } catch (error) {
       console.warn("SCU+ 无法增强教务课程列表", error)
       if (readOnly) {
         // 只读页遇到未知结构时不生成可操作的选课行。
-        body.replaceChildren()
+        doc.querySelector(bodySelector[mode])?.replaceChildren()
         if (status) status.textContent = "暂时无法显示教务课程列表，请刷新页面。"
       } else {
         page.fillfakcbody = fill

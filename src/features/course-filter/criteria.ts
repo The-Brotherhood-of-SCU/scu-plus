@@ -12,18 +12,23 @@ export function timeMatcher(grid: boolean[][]) {
     return periods;
   });
   return (time: string): boolean => {
-    const pattern = /(?:周|星期)([一二三四五六七日天])[^\d\n\r]*(\d{1,2})(?:\s*[-~～至、,，]\s*(\d{1,2}))?/g;
-    let found = false;
-    for (const [, day, first, last] of time.matchAll(pattern)) {
+    // 从星期开始取节次，避免把前面的周次（如 1-5,17周）当作上课时间。
+    const parts = time.split(/(?:周|星期)([一二三四五六七日天])/);
+    if (parts.length === 1) return false;
+    for (let i = 1; i < parts.length; i += 2) {
+      const day = parts[i];
       const periods = allowed[gridDays.indexOf(day === '天' || day === '七' ? '日' : day)];
-      const end = Number(last ?? first);
-      if (end < Number(first)) return false;
-      for (let n = Number(first); n <= end; n++) {
-        if (!periods?.has(n)) return false;
+      const label = parts[i + 1].replace(/[~～至–—－]/g, '-').match(/^[^\d\r\n]*(\d+(?:\s*[-、,，]\s*\d+)*)/)?.[1];
+      if (!label) return false;
+      for (const slot of label.split(/[、,，]/)) {
+        const [start, end = start, extra] = slot.split('-').map(Number);
+        if (extra !== undefined || end < start) return false;
+        for (let n = start; n <= end; n++) {
+          if (!periods?.has(n)) return false;
+        }
       }
-      found = true;
     }
-    return found;
+    return true;
   };
 }
 
