@@ -1,4 +1,4 @@
-import { COURSE_ROOT, courseMode, identity, sectionKey, type CourseRow, type Enrollment } from "../course-filter/courses"
+import { COURSE_ROOT, courseMode, identity, sectionKey, type CourseMode, type CourseRow, type Enrollment } from "../course-filter/courses"
 
 export const CATALOG_URL = "/index?scu-plus-catalog=1"
 export const PROGRAM_PAGE = "/student/comprehensiveQuery/search/trainProgram/index"
@@ -19,9 +19,16 @@ export function planNumber(raw: unknown): string {
   return /^\d+$/.test(code) ? code : ""
 }
 
-export function catalogLink(code: string): string {
+export function catalogLink(code: string, mode?: CourseMode): string {
   const plan = planNumber(code)
-  return plan ? `${CATALOG_URL}#plan=${plan}` : CATALOG_URL
+  if (!plan) return mode ? `${CATALOG_URL}#${mode}` : CATALOG_URL
+  return `${CATALOG_URL}#${mode === "free" ? "free&" : ""}plan=${plan}`
+}
+
+export function readCatalogHash(hash: string): { mode?: CourseMode; code: string } {
+  const params = new URLSearchParams(hash.slice(1))
+  const mode = params.has("free") ? "free" : params.has("plan") ? "plan" : undefined
+  return { mode, code: planNumber(params.get("plan")) }
 }
 
 export function matchesPlan(requested: string, url: string, formCode: string | undefined): boolean {

@@ -1,5 +1,5 @@
 import { MenuIds } from "~constants/menuIds"
-import { CATALOG_URL, PROGRAM_PAGE, catalogLink, isCatalogPage, loadSchedule, matchesPlan, planNumber, programLinkCode } from "./model"
+import { CATALOG_URL, PROGRAM_PAGE, catalogLink, isCatalogPage, loadSchedule, matchesPlan, planNumber, programLinkCode, readCatalogHash } from "./model"
 import { COURSE_ROOT, RENDER_EVENT, selectedState, type CourseMode, type Enrollment } from "../course-filter/courses"
 import { addFreeFields } from "./free-search"
 
@@ -196,8 +196,10 @@ async function mountCatalog(content: HTMLElement): Promise<void> {
   const status = view.querySelector<HTMLElement>("[role=status]")!
   const tabs = view.querySelectorAll<HTMLAnchorElement>(".nav-tabs a")
   const frames = new Map<CourseMode, HTMLIFrameElement>()
+  const initial = readCatalogHash(location.hash)
   let current: CourseMode | undefined
-  let code = planNumber(new URLSearchParams(location.hash.slice(1)).get("plan"))
+  // 只有用户明确指定的方案写入地址，自动识别的方案每次从当前课表读取。
+  let explicitPlan = initial.code
   const schedule = loadSchedule()
 
   const resize = () => {
@@ -209,17 +211,17 @@ async function mountCatalog(content: HTMLElement): Promise<void> {
 
   function show(mode: CourseMode): void {
     current = mode
-    form.hidden = mode !== "plan"
+    form.hidden = mode !== "plan" || !select.options.length
     for (const tab of tabs) tab.parentElement!.classList.toggle("active", tab.hash === "#" + mode)
     for (const frame of frames.values()) {
       frame.hidden = true
       frame.removeAttribute("id")
     }
-    if (mode === "plan" && !code) {
-      status.textContent = "请选择或输入培养方案号，也可以从全校方案中打开。"
+    const requested = mode === "plan" ? planNumber(select.value) : ""
+    if (mode === "plan" && !requested) {
+      status.textContent = select.options.length ? "请选择或输入培养方案号，也可以从全校方案中打开。" : "正在读取培养方案…"
       return
     }
-    const requested = mode === "plan" ? code : ""
     const path = COURSE_ROOT + mode + "Course/index" + (requested ? "?fajhh=" + requested : "")
     let frame = frames.get(mode)
     if (frame?.getAttribute("src") !== path) {
@@ -229,7 +231,15 @@ async function mountCatalog(content: HTMLElement): Promise<void> {
       frame.title = mode === "plan" ? "方案选课查询" : "自由选课查询"
       frame.setAttribute("sandbox", "allow-scripts allow-same-origin")
       frame.src = path
+      const fail = (message: string) => {
+        if (frames.get(mode) !== frame) return
+        frames.delete(mode)
+        frame.remove()
+        if (current === mode) status.textContent = message
+      }
+      const timeout = window.setTimeout(() => fail("教务查询页加载超时，请点击当前页签重试。"), 15000)
       frame.addEventListener("load", async () => {
+        window.clearTimeout(timeout)
         const doc = frame.contentDocument
         const snapshot = await schedule
         if (frames.get(mode) !== frame || frame.contentDocument !== doc) return
@@ -239,10 +249,7 @@ async function mountCatalog(content: HTMLElement): Promise<void> {
           frame.dataset.loaded = "true"
         } catch (error) {
           console.warn("SCU+ 无法加载原生查询页", error)
-          frame.remove()
-          frames.delete(mode)
-          if (current === mode) status.textContent = error instanceof PlanMismatchError
-            ? error.message : "原生查询页未就绪，请检查教务登录状态，点击页签重试。"
+          fail(error instanceof PlanMismatchError ? error.message : "原生查询页未就绪，请检查教务登录状态，点击页签重试。")
           return
         }
         if (current === mode) {
@@ -259,23 +266,20 @@ async function mountCatalog(content: HTMLElement): Promise<void> {
     resize()
   }
 
+  function navigate(mode: CourseMode): void {
+    history.replaceState(history.state, "", catalogLink(explicitPlan, mode))
+    show(mode)
+  }
   for (const tab of tabs) tab.onclick = event => {
     event.preventDefault()
-    if (tab.hash === "#plan" && !select.options.length) {
-      current = "plan"
-      status.textContent = "正在读取培养方案…"
-      return
-    }
-    show(tab.hash === "#plan" ? "plan" : "free")
+    navigate(tab.hash === "#plan" ? "plan" : "free")
   }
   function choose(): void {
-    code = planNumber(select.value)
-    input.hidden = apply.hidden = !!code
+    explicitPlan = planNumber(select.value)
+    input.hidden = apply.hidden = !!explicitPlan
     input.disabled = input.hidden
-    if (!code) input.focus()
-    // 外部方案链接、下拉选择和手动载入共用同一地址，避免刷新退回之前的方案。
-    history.replaceState(history.state, "", catalogLink(code))
-    show("plan")
+    if (!explicitPlan) input.focus()
+    navigate("plan")
   }
   select.onchange = choose
   form.onsubmit = event => {
@@ -288,11 +292,10 @@ async function mountCatalog(content: HTMLElement): Promise<void> {
   }
 
   const { plans } = await schedule
-  if (code && !plans.has(code)) plans.set(code, "")
+  if (explicitPlan && !plans.has(explicitPlan)) plans.set(explicitPlan, "")
   for (const [id, name] of plans) select.add(new Option(name ? name + " · " + id : id, id))
   select.add(new Option("手动输入方案号", ""))
-  select.value = code || (plans.size === 1 ? select.options[0].value : "")
-  code = select.value
-  input.hidden = apply.hidden = input.disabled = !!code
-  if (current !== "free") show(current ?? (plans.size ? "plan" : "free"))
+  select.value = explicitPlan || (plans.size === 1 ? select.options[0].value : "")
+  input.hidden = apply.hidden = input.disabled = !!select.value
+  if (current !== "free") show(current ?? initial.mode ?? (plans.size ? "plan" : "free"))
 }

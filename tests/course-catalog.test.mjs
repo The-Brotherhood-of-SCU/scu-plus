@@ -19,7 +19,7 @@ function load(file, fetch) {
 }
 
 const modulePath = "features/course-catalog/model"
-const { catalogLink, matchesPlan, readSchedule, isCatalogFrame, planNumber, programLinkCode } = load(modulePath)
+const { catalogLink, matchesPlan, readCatalogHash, readSchedule, isCatalogFrame, planNumber, programLinkCode } = load(modulePath)
 const { groupSections, selectedState, visibleSection, identity, seatValue } = load("features/course-filter/courses")
 const { gridDays, gridSections, matchesTeachers, restrictionOptions, teacherNames, timeMatcher } = load("features/course-filter/criteria")
 const { installNativeEnhancements } = load("features/course-filter/native")
@@ -135,6 +135,22 @@ test("切换方案后刷新保留最新编号，子页和表单同时跳回旧�
   frame.searchParams.set("fajhh", old)
   assert.equal(matchesPlan(next, frame.href, old), false)
   assert.equal(matchesPlan(next, frame.href, next), false)
+})
+
+test("刷新自由选课后保留页签和外部方案，未指定方案时仍从课表识别", () => {
+  const restore = link => readCatalogHash(new URL(link, "https://zhjw.scu.edu.cn").hash)
+  const free = restore(catalogLink("0012", "free"))
+  assert.equal(free.mode, "free")
+  assert.equal(free.code, "0012")
+  assert.equal(catalogLink(free.code, "plan"), catalogLink("0012"))
+  assert.equal(restore(catalogLink("0012")).mode, "plan")
+  assert.equal(restore(catalogLink("")).mode, undefined)
+  for (const mode of ["plan", "free"]) {
+    const route = restore(catalogLink("", mode))
+    assert.equal(route.mode, mode)
+    assert.equal(route.code, "")
+  }
+  assert.equal(readCatalogHash("#free&plan=invalid").code, "")
 })
 
 test("优先选课学期，行课学期只补方案号，不混入上学期已选记录", async () => {
