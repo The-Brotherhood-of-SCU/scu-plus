@@ -1,6 +1,7 @@
 import type { PlasmoCSConfig } from "plasmo"
-import { isCatalogFrame } from "~features/course-catalog/model"
+
 import { patchFreeSearch } from "~features/course-catalog/free-search"
+import { isCatalogFrame } from "~features/course-catalog/model"
 import { courseMode } from "~features/course-filter/courses"
 import { installNativeEnhancements } from "~features/course-filter/native"
 

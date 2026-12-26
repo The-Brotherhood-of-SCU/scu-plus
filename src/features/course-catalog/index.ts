@@ -1,11 +1,30 @@
 import { MenuIds } from "~constants/menuIds"
-import { CATALOG_URL, PROGRAM_PAGE, catalogLink, isCatalogPage, loadSchedule, matchesPlan, planNumber, programLinkCode, readCatalogHash } from "./model"
-import { COURSE_ROOT, RENDER_EVENT, selectedState, type CourseMode, type Enrollment } from "../course-filter/courses"
+
+import {
+  COURSE_ROOT,
+  RENDER_EVENT,
+  selectedState,
+  type CourseMode,
+  type Enrollment
+} from "../course-filter/courses"
 import { addFreeFields } from "./free-search"
+import {
+  CATALOG_URL,
+  catalogLink,
+  isCatalogPage,
+  loadSchedule,
+  matchesPlan,
+  planNumber,
+  PROGRAM_PAGE,
+  programLinkCode,
+  readCatalogHash
+} from "./model"
 
 export function injectCourseCatalog(menus: HTMLElement): void {
-  const entry = menus.querySelector('a[href="/student/courseSelect/courseSelect/index"]')?.closest("li")
-    ?? document.getElementById("1002001002")
+  const entry =
+    menus
+      .querySelector('a[href="/student/courseSelect/courseSelect/index"]')
+      ?.closest("li") ?? document.getElementById("1002001002")
   if (!entry || document.getElementById(MenuIds.COURSE_CATALOG)) return
   const item = document.createElement("li")
   item.id = MenuIds.COURSE_CATALOG
@@ -16,9 +35,15 @@ export function injectCourseCatalog(menus: HTMLElement): void {
   if (!isCatalogPage(location)) return
   const content = document.getElementById("page-content-template")
   if (!content) return
-  menus.querySelectorAll("li.active").forEach(li => li.classList.remove("active"))
+  menus
+    .querySelectorAll("li.active")
+    .forEach((li) => li.classList.remove("active"))
   item.classList.add("active")
-  for (let list = item.parentElement; list && list !== menus; list = list.parentElement) {
+  for (
+    let list = item.parentElement;
+    list && list !== menus;
+    list = list.parentElement
+  ) {
     if (list.matches("ul.submenu")) {
       list.style.display = "block"
       list.classList.add("nav-show")
@@ -27,7 +52,9 @@ export function injectCourseCatalog(menus: HTMLElement): void {
     }
   }
   const crumbs = document.querySelector("#breadcrumbs .breadcrumb")
-  if (crumbs) crumbs.innerHTML = '<li><a href="/index">首页</a></li><li>选课管理</li><li class="active">开课查询</li>'
+  if (crumbs)
+    crumbs.innerHTML =
+      '<li><a href="/index">首页</a></li><li>选课管理</li><li class="active">开课查询</li>'
   document.title = "开课查询 · " + document.title
   void mountCatalog(content)
 }
@@ -51,7 +78,9 @@ function addProgramLinks(): void {
     if (!header || !body) return
     let column = header.querySelector<HTMLTableCellElement>("th.scu-plan-cell")
     if (!column) {
-      const name = [...header.cells].find(cell => cell.textContent?.trim() === "方案名称")
+      const name = [...header.cells].find(
+        (cell) => cell.textContent?.trim() === "方案名称"
+      )
       if (!name) return
       column = document.createElement("th")
       column.className = "scu-plan-cell"
@@ -61,11 +90,20 @@ function addProgramLinks(): void {
     }
     const index = column.cellIndex
     const width = header.cells.length
-    for (const row of body.querySelectorAll<HTMLTableRowElement>(":scope > tr")) {
-      if (row.cells.length === 1 && row.cells[0].colSpan === width - 1) row.cells[0].colSpan = width
-      if (row.cells.length !== width - 1 || row.cells[index]?.classList.contains("scu-plan-cell")) continue
+    for (const row of body.querySelectorAll<HTMLTableRowElement>(
+      ":scope > tr"
+    )) {
+      if (row.cells.length === 1 && row.cells[0].colSpan === width - 1)
+        row.cells[0].colSpan = width
+      if (
+        row.cells.length !== width - 1 ||
+        row.cells[index]?.classList.contains("scu-plan-cell")
+      )
+        continue
       const name = row.cells[index]
-      const code = programLinkCode(name.querySelector("a[onclick]")?.getAttribute("onclick") ?? null)
+      const code = programLinkCode(
+        name.querySelector("a[onclick]")?.getAttribute("onclick") ?? null
+      )
       const cell = row.insertCell(index)
       cell.className = "scu-plan-cell"
       if (!code) continue
@@ -90,23 +128,43 @@ function addProgramLinks(): void {
   observer.observe(container, { childList: true, subtree: true })
 }
 
-function prepareReadOnly(doc: Document, mode: CourseMode, requested: string, enrolled: Enrollment[]): void {
+function prepareReadOnly(
+  doc: Document,
+  mode: CourseMode,
+  requested: string,
+  enrolled: Enrollment[]
+): void {
   const form = doc.querySelector<HTMLFormElement>('form[name="frm"]')
   const tools = doc.getElementById("div-timetj")
-  if (!form || !tools || doc.documentElement.dataset.scuCourses !== "catalog") throw new Error("找不到原生课程表单或只读增强脚本")
-  if (mode === "plan" && !matchesPlan(requested, doc.URL, form.querySelector<HTMLInputElement>('[name="fajhh"]')?.value)) {
-    throw new PlanMismatchError("教务返回的培养方案与所选方案不符，请重新选择方案。")
+  if (!form || !tools || doc.documentElement.dataset.scuCourses !== "catalog")
+    throw new Error("找不到原生课程表单或只读增强脚本")
+  if (
+    mode === "plan" &&
+    !matchesPlan(
+      requested,
+      doc.URL,
+      form.querySelector<HTMLInputElement>('[name="fajhh"]')?.value
+    )
+  ) {
+    throw new PlanMismatchError(
+      "教务返回的培养方案与所选方案不符，请重新选择方案。"
+    )
   }
   form.removeAttribute("action")
   form.removeAttribute("target")
-  form.addEventListener("submit", event => event.preventDefault())
+  form.addEventListener("submit", (event) => event.preventDefault())
   const status = doc.createElement("span")
   status.id = "scu-query-status"
   status.setAttribute("role", "status")
   tools.append(status)
   if (mode === "free") addFreeFields(doc, form)
-  form.addEventListener("keydown", event => {
-    if (event.key !== "Enter" || event.isComposing || (event.target as Element).tagName !== "INPUT") return
+  form.addEventListener("keydown", (event) => {
+    if (
+      event.key !== "Enter" ||
+      event.isComposing ||
+      (event.target as Element).tagName !== "INPUT"
+    )
+      return
     event.preventDefault()
     doc.getElementById("queryButton")?.click()
   })
@@ -136,20 +194,29 @@ function prepareReadOnly(doc: Document, mode: CourseMode, requested: string, enr
   if (header) header.textContent = "已选"
   // 非选课期列表可能没有回传已选信息，先用选课学期课表补全，再由通用筛选器更新可见性。
   const supplement = () => {
-    for (const row of doc.querySelectorAll<HTMLTableRowElement>("tr[data-scu-course]")) {
+    for (const row of doc.querySelectorAll<HTMLTableRowElement>(
+      "tr[data-scu-course]"
+    )) {
       const { scuCourse, scuSection, scuTerm } = row.dataset
-      const state = selectedState({ course: scuCourse, section: scuSection, term: scuTerm }, enrolled)
-      if (state === "section" || row.dataset.scuSelected === "none") row.dataset.scuSelected = state
+      const state = selectedState(
+        { course: scuCourse, section: scuSection, term: scuTerm },
+        enrolled
+      )
+      if (state === "section" || row.dataset.scuSelected === "none")
+        row.dataset.scuSelected = state
       // 计划学期可能只有学年，不能用实际开课学期补齐原生页的空季别。
       if (mode === "plan") {
         const cell = row.cells[1]
-        const year = cell?.textContent?.trim().match(/^(\d{4}-\d{4}学年)季学期$/)?.[1]
+        const year = cell?.textContent
+          ?.trim()
+          .match(/^(\d{4}-\d{4}学年)季学期$/)?.[1]
         if (year && !cell.childElementCount) cell.textContent = year
       }
     }
   }
   doc.addEventListener(RENDER_EVENT, supplement, true)
-  if (doc.querySelector("tr[data-scu-course]")) doc.dispatchEvent(new Event(RENDER_EVENT))
+  if (doc.querySelector("tr[data-scu-course]"))
+    doc.dispatchEvent(new Event(RENDER_EVENT))
 }
 
 class PlanMismatchError extends Error {}
@@ -204,7 +271,12 @@ async function mountCatalog(content: HTMLElement): Promise<void> {
 
   const resize = () => {
     const frame = view.querySelector<HTMLIFrameElement>("#ifra")
-    if (frame) frame.style.height = Math.max(460, window.innerHeight - frame.getBoundingClientRect().top - 18) + "px"
+    if (frame)
+      frame.style.height =
+        Math.max(
+          460,
+          window.innerHeight - frame.getBoundingClientRect().top - 18
+        ) + "px"
   }
   window.addEventListener("resize", resize)
   new ResizeObserver(resize).observe(view.querySelector(".scu-tools")!)
@@ -212,17 +284,24 @@ async function mountCatalog(content: HTMLElement): Promise<void> {
   function show(mode: CourseMode): void {
     current = mode
     form.hidden = mode !== "plan" || !select.options.length
-    for (const tab of tabs) tab.parentElement!.classList.toggle("active", tab.hash === "#" + mode)
+    for (const tab of tabs)
+      tab.parentElement!.classList.toggle("active", tab.hash === "#" + mode)
     for (const frame of frames.values()) {
       frame.hidden = true
       frame.removeAttribute("id")
     }
     const requested = mode === "plan" ? planNumber(select.value) : ""
     if (mode === "plan" && !requested) {
-      status.textContent = select.options.length ? "请选择或输入培养方案号，也可以从全校方案中打开。" : "正在读取培养方案…"
+      status.textContent = select.options.length
+        ? "请选择或输入培养方案号，也可以从全校方案中打开。"
+        : "正在读取培养方案…"
       return
     }
-    const path = COURSE_ROOT + mode + "Course/index" + (requested ? "?fajhh=" + requested : "")
+    const path =
+      COURSE_ROOT +
+      mode +
+      "Course/index" +
+      (requested ? "?fajhh=" + requested : "")
     let frame = frames.get(mode)
     if (frame?.getAttribute("src") !== path) {
       frame?.remove()
@@ -237,19 +316,27 @@ async function mountCatalog(content: HTMLElement): Promise<void> {
         frame.remove()
         if (!frame.hidden) status.textContent = message
       }
-      const timeout = window.setTimeout(() => fail("教务查询页加载超时，请点击当前页签重试。"), 15000)
+      const timeout = window.setTimeout(
+        () => fail("教务查询页加载超时，请点击当前页签重试。"),
+        15000
+      )
       frame.addEventListener("load", async () => {
         window.clearTimeout(timeout)
         const doc = frame.contentDocument
         const snapshot = await schedule
         if (frames.get(mode) !== frame || frame.contentDocument !== doc) return
         try {
-          if (!doc || doc.location.pathname !== path.split("?")[0]) throw new Error("查询页已跳转")
+          if (!doc || doc.location.pathname !== path.split("?")[0])
+            throw new Error("查询页已跳转")
           prepareReadOnly(doc, mode, requested, snapshot.enrolled)
           frame.dataset.loaded = "true"
         } catch (error) {
           console.warn("SCU+ 无法加载原生查询页", error)
-          fail(error instanceof PlanMismatchError ? error.message : "原生查询页未就绪，请检查教务登录状态，点击页签重试。")
+          fail(
+            error instanceof PlanMismatchError
+              ? error.message
+              : "原生查询页未就绪，请检查教务登录状态，点击页签重试。"
+          )
           return
         }
         if (!frame.hidden) {
@@ -270,10 +357,11 @@ async function mountCatalog(content: HTMLElement): Promise<void> {
     history.replaceState(history.state, "", catalogLink(explicitPlan, mode))
     show(mode)
   }
-  for (const tab of tabs) tab.onclick = event => {
-    event.preventDefault()
-    navigate(tab.hash === "#plan" ? "plan" : "free")
-  }
+  for (const tab of tabs)
+    tab.onclick = (event) => {
+      event.preventDefault()
+      navigate(tab.hash === "#plan" ? "plan" : "free")
+    }
   function choose(): void {
     explicitPlan = planNumber(select.value)
     input.hidden = apply.hidden = !!explicitPlan
@@ -282,20 +370,24 @@ async function mountCatalog(content: HTMLElement): Promise<void> {
     navigate("plan")
   }
   select.onchange = choose
-  form.onsubmit = event => {
+  form.onsubmit = (event) => {
     event.preventDefault()
     const custom = planNumber(input.value)
     if (!custom) return
-    if (![...select.options].some(o => o.value === custom)) select.add(new Option(custom, custom), 0)
+    if (![...select.options].some((o) => o.value === custom))
+      select.add(new Option(custom, custom), 0)
     select.value = custom
     choose()
   }
 
   const { plans } = await schedule
   if (explicitPlan && !plans.has(explicitPlan)) plans.set(explicitPlan, "")
-  for (const [id, name] of plans) select.add(new Option(name ? name + " · " + id : id, id))
+  for (const [id, name] of plans)
+    select.add(new Option(name ? name + " · " + id : id, id))
   select.add(new Option("手动输入方案号", ""))
-  select.value = explicitPlan || (plans.size === 1 ? select.options[0].value : "")
+  select.value =
+    explicitPlan || (plans.size === 1 ? select.options[0].value : "")
   input.hidden = apply.hidden = input.disabled = !!select.value
-  if (current !== "free") show(current ?? initial.mode ?? (plans.size ? "plan" : "free"))
+  if (current !== "free")
+    show(current ?? initial.mode ?? (plans.size ? "plan" : "free"))
 }

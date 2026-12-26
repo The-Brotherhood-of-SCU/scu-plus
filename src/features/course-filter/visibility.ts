@@ -1,8 +1,15 @@
 import { courseEnrollmentOptions, courseSeatOptions } from "~common/types"
-import { type CourseFilters, type Selected, visibleSection } from "./courses"
 
-export function addVisibilityControls(panel: HTMLElement, defaults: CourseFilters, apply: () => void) {
-  const native = document.querySelector('#div-timetj [onclick*="changeKyl"]')?.closest("span")
+import { visibleSection, type CourseFilters, type Selected } from "./courses"
+
+export function addVisibilityControls(
+  panel: HTMLElement,
+  defaults: CourseFilters,
+  apply: () => void
+) {
+  const native = document
+    .querySelector('#div-timetj [onclick*="changeKyl"]')
+    ?.closest("span")
   const controls = document.createElement("div")
   controls.className = "scu-course-range"
   function add(id: string, title: string, options: Record<string, string>) {
@@ -10,7 +17,8 @@ export function addVisibilityControls(panel: HTMLElement, defaults: CourseFilter
     label.textContent = title
     const select = document.createElement("select")
     select.id = id
-    for (const [value, name] of Object.entries(options)) select.add(new Option(name, value))
+    for (const [value, name] of Object.entries(options))
+      select.add(new Option(name, value))
     label.append(select)
     controls.append(label)
     return select
@@ -30,14 +38,17 @@ export function addVisibilityControls(panel: HTMLElement, defaults: CourseFilter
     seats.value = root.dataset.scuSeats || defaults.courseSeats
   }
   sync()
-  const changed = () => { sync(); apply() }
+  const changed = () => {
+    sync()
+    apply()
+  }
   controls.onchange = () => {
     root.dataset.scuEnrollment = selection.value
     root.dataset.scuSeats = seats.value
     host.dispatchEvent(new Event("scu-course-range"))
   }
   host.addEventListener("scu-course-range", changed)
-  window.addEventListener("pagehide", e => {
+  window.addEventListener("pagehide", (e) => {
     if (!e.persisted) host.removeEventListener("scu-course-range", changed)
   })
 
@@ -53,7 +64,8 @@ export function addVisibilityControls(panel: HTMLElement, defaults: CourseFilter
     const state = row.dataset.scuSelected as Selected | undefined
     if (!state) return true
     const badge = row.querySelector<HTMLElement>(".scu-selection")
-    const text = state === "section" ? "已选" : state === "course" ? "同课已选" : "-"
+    const text =
+      state === "section" ? "已选" : state === "course" ? "同课已选" : "-"
     if (badge && badge.textContent !== text) badge.textContent = text
     return visibleSection(state, row.dataset.scuSeats, {
       courseEnrollment: selection.value as CourseFilters["courseEnrollment"],

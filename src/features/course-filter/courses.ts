@@ -3,7 +3,10 @@ import type { SettingItem } from "~common/types"
 export const COURSE_ROOT = "/student/courseSelect/"
 export const RENDER_EVENT = "scu-courses-rendered"
 export type CourseMode = "plan" | "free"
-export type CourseFilters = Pick<SettingItem, "courseEnrollment" | "courseSeats">
+export type CourseFilters = Pick<
+  SettingItem,
+  "courseEnrollment" | "courseSeats"
+>
 export type CourseRow = Record<string, unknown>
 export type Enrollment = { term: string; course: string; section: string }
 export type Selected = "section" | "course" | "none"
@@ -14,15 +17,37 @@ export function courseMode(path: string): CourseMode | undefined {
 }
 
 function text(value: unknown): string {
-  return typeof value === "number" || (typeof value === "string" && value !== "null") ? String(value).trim() : ""
+  return typeof value === "number" ||
+    (typeof value === "string" && value !== "null")
+    ? String(value).trim()
+    : ""
 }
 
 export function identity(row: CourseRow): Enrollment {
   const id = (row.id ?? {}) as CourseRow
   return {
-    term: text(row.termCode ?? row.zxjxjhh ?? id.executiveEducationPlanNumber ?? row.executiveEducationPlanNumber),
-    course: text(row.courseNum ?? row.kch ?? id.coureNumber ?? id.courseNumber ?? row.coureNumber ?? row.courseNumber),
-    section: text(row.classNum ?? row.kxh ?? id.coureSequenceNumber ?? id.courseSequenceNumber ?? row.coureSequenceNumber ?? row.courseSequenceNumber)
+    term: text(
+      row.termCode ??
+        row.zxjxjhh ??
+        id.executiveEducationPlanNumber ??
+        row.executiveEducationPlanNumber
+    ),
+    course: text(
+      row.courseNum ??
+        row.kch ??
+        id.coureNumber ??
+        id.courseNumber ??
+        row.coureNumber ??
+        row.courseNumber
+    ),
+    section: text(
+      row.classNum ??
+        row.kxh ??
+        id.coureSequenceNumber ??
+        id.courseSequenceNumber ??
+        row.coureSequenceNumber ??
+        row.courseSequenceNumber
+    )
   }
 }
 
@@ -31,22 +56,36 @@ export function sectionKey({ course, section, term }: Enrollment): string {
   return `${course}_${section}_${term}`
 }
 
-export function selectedState(item: Enrollment, enrolled: Enrollment[]): Selected {
+export function selectedState(
+  item: Enrollment,
+  enrolled: Enrollment[]
+): Selected {
   let state: Selected = "none"
   for (const other of enrolled) {
-    if (item.course !== other.course || (item.term && other.term && item.term !== other.term)) continue
+    if (
+      item.course !== other.course ||
+      (item.term && other.term && item.term !== other.term)
+    )
+      continue
     if (item.section && item.section === other.section) return "section"
     state = "course"
   }
   return state
 }
 
-export function visibleSection(selected: Selected, seats: string, filters: CourseFilters): boolean {
+export function visibleSection(
+  selected: Selected,
+  seats: string,
+  filters: CourseFilters
+): boolean {
   if (filters.courseEnrollment === "course" && selected !== "none") return false
-  if (filters.courseEnrollment === "section" && selected === "section") return false
+  if (filters.courseEnrollment === "section" && selected === "section")
+    return false
   if (filters.courseSeats === "all") return true
   if (!seats || !Number.isFinite(Number(seats))) return false
-  return filters.courseSeats === "available" ? Number(seats) > 0 : Number(seats) <= 0
+  return filters.courseSeats === "available"
+    ? Number(seats) > 0
+    : Number(seats) <= 0
 }
 
 export function list(value: unknown): unknown[] {

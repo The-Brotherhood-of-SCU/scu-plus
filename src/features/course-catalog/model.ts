@@ -1,21 +1,40 @@
-import { COURSE_ROOT, courseMode, identity, sectionKey, type CourseMode, type CourseRow, type Enrollment } from "../course-filter/courses"
+import {
+  COURSE_ROOT,
+  courseMode,
+  identity,
+  sectionKey,
+  type CourseMode,
+  type CourseRow,
+  type Enrollment
+} from "../course-filter/courses"
 
 export const CATALOG_URL = "/index?scu-plus-catalog=1"
-export const PROGRAM_PAGE = "/student/comprehensiveQuery/search/trainProgram/index"
+export const PROGRAM_PAGE =
+  "/student/comprehensiveQuery/search/trainProgram/index"
 
 export function isCatalogPage(location: Location): boolean {
-  return location.pathname === "/index" && new URLSearchParams(location.search).get("scu-plus-catalog") === "1"
+  return (
+    location.pathname === "/index" &&
+    new URLSearchParams(location.search).get("scu-plus-catalog") === "1"
+  )
 }
 
 // 正常选课也使用 id=ifra 和相同子页面。必须同时确认父页面和插件创建的标记。
 export function isCatalogFrame(win: Window): boolean {
   const mode = courseMode(win.location.pathname)
-  return !!mode && win.parent === win.top && win.frameElement?.getAttribute("data-scu-catalog") === mode
-    && isCatalogPage(win.parent.location)
+  return (
+    !!mode &&
+    win.parent === win.top &&
+    win.frameElement?.getAttribute("data-scu-catalog") === mode &&
+    isCatalogPage(win.parent.location)
+  )
 }
 
 export function planNumber(raw: unknown): string {
-  const code = typeof raw === "string" || Number.isSafeInteger(raw) ? String(raw).trim() : ""
+  const code =
+    typeof raw === "string" || Number.isSafeInteger(raw)
+      ? String(raw).trim()
+      : ""
   return /^\d+$/.test(code) ? code : ""
 }
 
@@ -25,14 +44,29 @@ export function catalogLink(code: string, mode?: CourseMode): string {
   return `${CATALOG_URL}#${mode === "free" ? "free&" : ""}plan=${plan}`
 }
 
-export function readCatalogHash(hash: string): { mode?: CourseMode; code: string } {
+export function readCatalogHash(hash: string): {
+  mode?: CourseMode
+  code: string
+} {
   const params = new URLSearchParams(hash.slice(1))
-  const mode = params.has("free") ? "free" : params.has("plan") ? "plan" : undefined
+  const mode = params.has("free")
+    ? "free"
+    : params.has("plan")
+      ? "plan"
+      : undefined
   return { mode, code: planNumber(params.get("plan")) }
 }
 
-export function matchesPlan(requested: string, url: string, formCode: string | undefined): boolean {
-  return !!requested && new URL(url).searchParams.get("fajhh") === requested && formCode === requested
+export function matchesPlan(
+  requested: string,
+  url: string,
+  formCode: string | undefined
+): boolean {
+  return (
+    !!requested &&
+    new URL(url).searchParams.get("fajhh") === requested &&
+    formCode === requested
+  )
 }
 
 // 方案名称和计划名称分别调用 info(方案号, 1) 和 info(方案号, 2)。只读前者，不执行脚本。
@@ -59,11 +93,13 @@ export function readSchedule(data: unknown) {
     const groups = Array.isArray(term?.dateList) ? term.dateList : []
     for (const group of [term, ...groups]) {
       addPlan(group?.programPlanCode, group?.programPlanName)
-      if (Array.isArray(group?.selectCourseList)) group.selectCourseList.forEach(addCourse)
+      if (Array.isArray(group?.selectCourseList))
+        group.selectCourseList.forEach(addCourse)
     }
     // xkxx 外层的键不含学期，使用明细中的完整标识合并两处课表记录。
     for (const index of Array.isArray(term?.xkxx) ? term.xkxx : [term?.xkxx]) {
-      if (index && typeof index === "object") Object.values(index).forEach(addCourse)
+      if (index && typeof index === "object")
+        Object.values(index).forEach(addCourse)
     }
   }
   return { plans, enrolled: [...enrolled.values()] }
@@ -74,9 +110,13 @@ export async function loadSchedule() {
   const schedule = readSchedule(null)
   for (const path of ["callback", "ajaxStudentSchedule/callback"]) {
     try {
-      const response = await fetch(COURSE_ROOT + "thisSemesterCurriculum/" + path, {
-        cache: "no-store", signal: AbortSignal.timeout(6500)
-      })
+      const response = await fetch(
+        COURSE_ROOT + "thisSemesterCurriculum/" + path,
+        {
+          cache: "no-store",
+          signal: AbortSignal.timeout(6500)
+        }
+      )
       if (!response.ok || response.redirected) continue
       const { plans, enrolled } = readSchedule(await response.json())
       if (path === "callback") schedule.enrolled = enrolled

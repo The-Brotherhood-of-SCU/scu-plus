@@ -1,7 +1,7 @@
 export function createFilterPanel(): HTMLElement {
-  const panel: HTMLDivElement = document.createElement('div');
-  panel.id = 'scu-filter-panel';
-  const style = document.createElement('style');
+  const panel: HTMLDivElement = document.createElement("div")
+  panel.id = "scu-filter-panel"
+  const style = document.createElement("style")
   style.textContent = `
     tr.scu-course-hidden {display:none!important}
     html[data-scu-courses] #div_kbt {display:none!important}
@@ -64,8 +64,8 @@ export function createFilterPanel(): HTMLElement {
     #cf-time-modal .cf-cell {width:100%;min-width:34px;height:30px;border:0;cursor:pointer;background:var(--scu-label-default-bg,#f0f0f0)}
     #cf-time-modal .cf-cell[aria-pressed=true] {background:var(--scu-c2,#4caf50);color:var(--scu-paper,#fff)}
     #cf-time-modal .cf-cell[aria-pressed=true]::after {content:'✓'}
-  `;
-  document.head.append(style);
+  `
+  document.head.append(style)
 
   panel.innerHTML = `
     <div id="scu-filter-header">
@@ -79,56 +79,68 @@ export function createFilterPanel(): HTMLElement {
       <button type="button" id="cf-teacher">教师</button>
       <label><input type="checkbox" id="cf-apply"> 应用筛选</label>
     </div>
-  `;
+  `
 
-  const ball = document.createElement('button');
-  ball.type = 'button';
-  ball.id = 'scu-filter-ball';
-  ball.textContent = '✦';
-  ball.title = '展开选课筛选';
-  ball.setAttribute('aria-label', ball.title);
-  ball.hidden = true;
-  document.body.append(panel, ball);
+  const ball = document.createElement("button")
+  ball.type = "button"
+  ball.id = "scu-filter-ball"
+  ball.textContent = "✦"
+  ball.title = "展开选课筛选"
+  ball.setAttribute("aria-label", ball.title)
+  ball.hidden = true
+  document.body.append(panel, ball)
 
-  const toggle = panel.querySelector<HTMLButtonElement>('#scu-filter-toggle')!;
+  const toggle = panel.querySelector<HTMLButtonElement>("#scu-filter-toggle")!
   toggle.onclick = ball.onclick = () => {
-    panel.hidden = !panel.hidden;
-    ball.hidden = !panel.hidden;
-    (panel.hidden ? ball : toggle).focus();
-  };
+    panel.hidden = !panel.hidden
+    ball.hidden = !panel.hidden
+    ;(panel.hidden ? ball : toggle).focus()
+  }
 
-  const header = panel.querySelector<HTMLElement>('#scu-filter-header')!;
-  header.onpointerdown = start => {
-    if (!start.isPrimary || start.button !== 0 || toggle.contains(start.target as Node)) return;
-    const rect = panel.getBoundingClientRect();
-    header.setPointerCapture(start.pointerId);
-    header.onpointermove = event => {
-      if (event.pointerId !== start.pointerId) return;
-      panel.style.right = panel.style.bottom = 'auto';
-      panel.style.left = `clamp(0px, ${rect.left + event.clientX - start.clientX}px, 100vw - ${rect.width}px)`;
-      panel.style.top = `clamp(0px, ${rect.top + event.clientY - start.clientY}px, 100vh - ${rect.height}px)`;
-    };
-  };
-  header.onlostpointercapture = () => { header.onpointermove = null; };
-  return panel.querySelector<HTMLElement>('#scu-filter-body')!;
+  const header = panel.querySelector<HTMLElement>("#scu-filter-header")!
+  header.onpointerdown = (start) => {
+    if (
+      !start.isPrimary ||
+      start.button !== 0 ||
+      toggle.contains(start.target as Node)
+    )
+      return
+    const rect = panel.getBoundingClientRect()
+    header.setPointerCapture(start.pointerId)
+    header.onpointermove = (event) => {
+      if (event.pointerId !== start.pointerId) return
+      panel.style.right = panel.style.bottom = "auto"
+      panel.style.left = `clamp(0px, ${rect.left + event.clientX - start.clientX}px, 100vw - ${rect.width}px)`
+      panel.style.top = `clamp(0px, ${rect.top + event.clientY - start.clientY}px, 100vh - ${rect.height}px)`
+    }
+  }
+  header.onlostpointercapture = () => {
+    header.onpointermove = null
+  }
+  return panel.querySelector<HTMLElement>("#scu-filter-body")!
 }
 
-export function showFilterModal(id: string, title: string, content: string): HTMLElement {
-  document.querySelector('.scu-filter-modal')?.remove();
-  const modal = document.createElement('div');
-  modal.id = `${id}-modal`;
-  modal.className = 'scu-filter-modal';
-  modal.setAttribute('role', 'dialog');
-  modal.setAttribute('aria-label', title);
+export function showFilterModal(
+  id: string,
+  title: string,
+  content: string
+): HTMLElement {
+  document.querySelector(".scu-filter-modal")?.remove()
+  const modal = document.createElement("div")
+  modal.id = `${id}-modal`
+  modal.className = "scu-filter-modal"
+  modal.setAttribute("role", "dialog")
+  modal.setAttribute("aria-label", title)
   modal.innerHTML = `
     <strong>${title}</strong>
     ${content}
     <div class="scu-filter-actions">
       <button id="${id}-ok">确定</button>
-      ${id === 'cf-time' || id === 'cf-restrict' ? `<button id="${id}-clear">清空</button>` : ''}
+      ${id === "cf-time" || id === "cf-restrict" ? `<button id="${id}-clear">清空</button>` : ""}
       <button id="${id}-cancel" class="scu-secondary">取消</button>
-    </div>`;
-  modal.querySelector<HTMLButtonElement>(`#${id}-cancel`)!.onclick = () => modal.remove();
-  document.body.append(modal);
-  return modal;
+    </div>`
+  modal.querySelector<HTMLButtonElement>(`#${id}-cancel`)!.onclick = () =>
+    modal.remove()
+  document.body.append(modal)
+  return modal
 }
