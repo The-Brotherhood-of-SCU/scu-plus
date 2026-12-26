@@ -1,6 +1,8 @@
 import type { PlasmoCSConfig } from "plasmo"
 import { initHomePage } from "~features/homepage"
 import { initCourseFilter } from "~features/course-filter"
+import { courseMode } from "~features/course-filter/courses"
+import { getSetting } from "~script/config"
 import { initScoreAnalysis } from "~features/score-analysis"
 import { initCourseTable } from "~features/course-table"
 import { initCourseEvaluation } from "~features/course-evaluation"
@@ -28,6 +30,11 @@ const safeInit = (name: string, init: () => void | Promise<void>) => {
 
 const main = async () => {
   const url = window.location.href;
+  // 两个入口加载的是相同的教务子页，无需在子页启动课表导出和侧栏轮询。
+  if (courseMode(location.pathname)) {
+    safeInit("courseFilter", async () => initCourseFilter(await getSetting()));
+    return;
+  }
 
   // 1. 全局加载的特性 (如导航栏、美化等)
   safeInit("homepage", initHomePage);

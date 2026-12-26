@@ -14,6 +14,17 @@ export interface UpdateCheckInfo {
   downloadUrl?: string;
 }
 
+export const courseEnrollmentOptions = {
+  all: "全部显示",
+  section: "只隐藏已选班",
+  course: "隐藏已选课程所有班"
+} as const;
+export const courseSeatOptions = {
+  all: "全部余量",
+  available: "仅有余量",
+  full: "仅无余量"
+} as const;
+
 export class SettingItem {
   beautifySwitch: boolean;
   beautifyColor: string;
@@ -24,6 +35,9 @@ export class SettingItem {
   avatarInfo: string;
   failSwitch: boolean;
   passwordPopupSwitch: boolean;
+  courseCatalogSwitch: boolean;
+  courseEnrollment: keyof typeof courseEnrollmentOptions = "all";
+  courseSeats: keyof typeof courseSeatOptions = "all";
   nameHideSwitch: boolean;
   nameHideText: string;
   ocrSwitch: boolean;
@@ -41,6 +55,7 @@ export class SettingItem {
     this.avatarInfo = "";
     this.failSwitch = true;
     this.passwordPopupSwitch = true;
+    this.courseCatalogSwitch = true;
     this.nameHideSwitch = false;
     this.nameHideText = "";
     this.ocrSwitch = true;
@@ -75,6 +90,8 @@ export function sanitizeSettings(raw: unknown): SettingItem {
       target[key] = value;
     }
   }
+  if (!Object.hasOwn(courseEnrollmentOptions, result.courseEnrollment)) result.courseEnrollment = "all";
+  if (!Object.hasOwn(courseSeatOptions, result.courseSeats)) result.courseSeats = "all";
   return result;
 }
 
