@@ -43,9 +43,10 @@ function collectBlocks(
   fill: NativePage["fillfakcbody"],
   data: CourseRow,
   field: string,
-  sections: Map<string, CourseRow[]>,
-  kyl: HTMLInputElement
+  sections: Map<string, CourseRow[]>
 ) {
+  const kyl = page.document.querySelector<HTMLInputElement>("#kyl")
+  if (!kyl) throw new Error("找不到余量开关")
   const blocks = new Map<string, Block>()
   const excluded = new Set<string>()
   const append = page.fillListTable
@@ -89,16 +90,7 @@ function render(
   if (!(field in data)) throw new Error("未识别教务课程列表")
   const sections = groupSections(list(data[field]))
   if (!sections.size) return fill.call(page, { ...data, [field]: [] })
-  const kyl = page.document.querySelector<HTMLInputElement>("#kyl")
-  if (!kyl) throw new Error("找不到余量开关")
-  const { blocks, excluded } = collectBlocks(
-    page,
-    fill,
-    data,
-    field,
-    sections,
-    kyl
-  )
+  const { blocks, excluded } = collectBlocks(page, fill, data, field, sections)
   const main: Block[] = []
   const children: Block[] = []
   for (const key of sections.keys()) {
@@ -107,7 +99,6 @@ function render(
     if (block[0].zkxh) children.push(block)
     else main.push(block)
   }
-  // 查询时教务可能整体替换表格，不能沿用安装增强时的 tbody。
   const body = page.document.querySelector<HTMLTableSectionElement>(
     bodySelector[mode]
   )
@@ -116,22 +107,19 @@ function render(
   for (const block of main) page.fillListTable(...block)
   for (const block of children) page.fillListTable(...block)
 
-  // 收集到的分组不一定都能挂载（例如附属班找不到主课）。核对实际控件后再改写单元格。
-  const boxes = body.querySelectorAll<HTMLInputElement>('input[name="kcId"]')
-  const pending = new Set(sections.keys())
-  for (const box of boxes) {
-    if (!pending.delete(box.id)) throw new Error("教学班标识未知或重复")
-  }
-  if (pending.size) throw new Error("教务课程列表缺少教学班")
   const enrolled = Array.isArray(page.yxkc)
     ? page.yxkc.filter(Boolean).map(identity)
     : []
   const groupColumn =
     mode === "plan" ? planGroupColumn(page.document) : undefined
-  for (const box of boxes) {
-    const group = sections.get(box.id)!
+  // 每个教学班对应一个原生控件；循环结束后剩下的分组没有显示在表中。
+  for (const box of body.querySelectorAll<HTMLInputElement>(
+    'input[name="kcId"]'
+  )) {
+    const group = sections.get(box.id)
     const row = box.closest("tr")
-    if (!row) throw new Error("找不到教学班所在行")
+    if (!group || !row) throw new Error("未识别教务教学班标识")
+    sections.delete(box.id)
     const first = group[0]
     const id = identity(first)
     const state = selectedState(id, enrolled)
@@ -166,6 +154,7 @@ function render(
     row.dataset.scuSection = id.section
     row.dataset.scuTerm = id.term
   }
+  if (sections.size) throw new Error("教务课程列表缺少教学班")
 }
 
 const bodySelector = { plan: "#fakcxkbody", free: "#xirxkxkbody" }

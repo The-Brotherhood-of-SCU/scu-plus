@@ -534,7 +534,7 @@ test("已选同课只供查看，正式页面保留其他课程的原生控件�
   }
 })
 
-test("教务替换表格后只读标记和筛选数据写入当前教学班", () => {
+test("只读标记和筛选数据写入本次查询的表体", () => {
   const { page } = nativePage()
   installNativeEnhancements(page, "plan", true)
   page.document.body = nativeBody()
