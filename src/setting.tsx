@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from "react"
 import { getSetting, saveSetting } from "~script/config";
-import { sanitizeSettings, SettingItem } from "~common/types";
+import { courseEnrollmentOptions, courseSeatOptions, sanitizeSettings, SettingItem } from "~common/types";
 import { resolveAvatarRedirectUrl } from "~common/avatar";
 import { message, notification, confirm } from "~script/notice";
 import React from "react";
@@ -586,6 +586,25 @@ function DataSettingFragment({ isDirty, setIsDirty, setAccent, setDarkMode }: { 
             </div>
           </Field>
         </>)}
+      </div>
+
+      <SectionTitle>选课管理</SectionTitle>
+      <div className="scu-setting-card">
+        <Field label="侧栏显示「开课查询」" tip="在非选课阶段也可按培养方案或全校范围查课。仅查询，保存后刷新教务页面生效。">
+          <ScuSwitch checked={setting.courseCatalogSwitch} onChange={(v) => handleFormChange({ courseCatalogSwitch: v })} />
+        </Field>
+        <Field label="已选课程显示范围" tip="正式选课与开课查询共用。例如已选 02 班，选择「只隐藏已选班」仍可查看 01 班。">
+          <select className="scu-select" value={setting.courseEnrollment}
+            onChange={e => handleFormChange({ courseEnrollment: e.target.value as SettingItem["courseEnrollment"] })}>
+            {Object.entries(courseEnrollmentOptions).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
+          </select>
+        </Field>
+        <Field label="课余量显示范围" tip="正式选课与开课查询共用。">
+          <select className="scu-select" value={setting.courseSeats}
+            onChange={e => handleFormChange({ courseSeats: e.target.value as SettingItem["courseSeats"] })}>
+            {Object.entries(courseSeatOptions).map(([key, text]) => <option key={key} value={key}>{text}</option>)}
+          </select>
+        </Field>
       </div>
 
       <SectionTitle>隐私与显示</SectionTitle>

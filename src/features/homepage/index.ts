@@ -124,7 +124,7 @@ export async function initHomePage(): Promise<void> {
   // 杂志风主题由 contents/zhjw-beautify.ts 在 document_start 提前注入，此处不再重复
 
   injectSchoolSchedule();
-  injectMenu();
+  injectMenu(savedSettings.courseCatalogSwitch);
 
   if (!isHomePage()) {
     console.log("不是主页，不注入主页特定内容");

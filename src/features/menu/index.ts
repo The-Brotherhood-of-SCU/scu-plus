@@ -3,8 +3,9 @@ import { confirm, message } from "~script/notice"
 import package_config from "../../../package.json"
 import { Actions } from "../../constants/actions"
 import { MenuIds } from "../../constants/menuIds"
+import { injectCourseCatalog } from "../course-catalog"
 
-export async function injectMenu(): Promise<void> {
+export async function injectMenu(showCatalog: boolean): Promise<void> {
   // 本脚本会在所有 iframe 中运行，而没有侧边栏的 frame 里 #menus 永远不存在，限制重试次数避免永久轮询
   let menus: HTMLElement | null = null;
   for (let i = 0; i < 30; i++) {
@@ -32,6 +33,8 @@ export async function injectMenu(): Promise<void> {
 
   const settingsBtn = createSettingsMenuItem();
   menus.appendChild(settingsBtn);
+
+  if (showCatalog && window === window.top) injectCourseCatalog(menus);
 
   console.log("菜单注入完成");
 }
